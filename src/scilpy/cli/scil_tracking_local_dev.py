@@ -421,11 +421,13 @@ def main():
         rap_label_res = rap_label_img.header.get_zooms()[:3]
         rap_volume = DataVolume(rap_label_data, rap_label_res, 'nearest')
 
+    bbox_valid_check = True
     if args.rap_method == "continue":
         rap = RAPContinue(rap_volume, propagator, step_size=vox_step_size)
     elif args.rap_method == "switch":
         if graph_tracking is True:
             rap = RAPHybrid(rap_volume, propagators)
+            bbox_valid_check = False
         else:
             rap = RAPSwitch(rap_volume, propagators)
     else:
@@ -473,7 +475,7 @@ def main():
     sft = StatefulTractogram(streamlines, mask_img,
                              space=our_space, origin=our_origin,
                              data_per_streamline=data_per_streamline)
-    save_tractogram(sft, args.out_tractogram)
+    save_tractogram(sft, args.out_tractogram, bbox_valid_check=bbox_valid_check)
 
 
 if __name__ == "__main__":

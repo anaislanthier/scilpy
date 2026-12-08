@@ -7,6 +7,7 @@ import nibabel as nib
 def solve_dijkstra_single_path(graph, node_to_voxel, voxel_to_node, nodes_mask, start_node=None, exit_mask=None):
     """
     Computes the shortest paths from one node to any node in the exit mask.
+
     Parameters
     ----------
     graph : scipy.sparse.csr_array
@@ -24,6 +25,7 @@ def solve_dijkstra_single_path(graph, node_to_voxel, voxel_to_node, nodes_mask, 
         Starting point from which we calculate the shortest path.
     exit mask : np.ndarray, optional
         Allowed endpoints for the shortest path.
+
     Returns
     -------
     path_node : np.ndarray
@@ -62,9 +64,9 @@ def solve_dijkstra_single_path(graph, node_to_voxel, voxel_to_node, nodes_mask, 
 
 
 def solve_dijkstra_multiple_paths(graph, node_to_voxel, voxel_to_node, nodes_mask, start_node=None, exit_mask=None, nb_paths=100):
-
     """
     Computes the shortest paths from one node to multiple nodes in the exit mask.
+
     Parameters
     ----------
     graph : scipy.sparse.csr_array
@@ -84,6 +86,7 @@ def solve_dijkstra_multiple_paths(graph, node_to_voxel, voxel_to_node, nodes_mas
         Allowed endpoints for the shortest path.
     nb_paths : int, optional
         Number of paths to be returned, or number of endpoints
+
     Returns
     -------
     path_node : np.ndarray
@@ -122,24 +125,63 @@ def solve_dijkstra_multiple_paths(graph, node_to_voxel, voxel_to_node, nodes_mas
     )
 
     shortest_paths_node = [_get_path(predecessors, start_node, t)
-                      for t in scored[:nb_paths]]
+                           for t in scored[:nb_paths]]
 
     return shortest_paths_node
 
+
 def _path_length(predecessors, start, end, node_to_voxel):
+    """
+    Compute the length of the shortest path from start to end, in voxels.
+
+    Parameters
+    ----------
+    predecessors : np.ndarray
+        Predecessor of each node on the shortest paths from start,
+        with -9999 where there is none.
+    start : int
+        ID of the start node.
+    end : int
+        ID of the end node.
+    node_to_voxel : np.ndarray of shape (n_nodes, 4)
+        Voxel coordinates and direction index of each node.
+
+    Returns
+    -------
+    length : float
+        Sum of the distances between consecutive voxels on the path.
+    """
+
     length = 0.0
     node = end
     while node != start:
-        if node == -9999:
-            return 1e-6
         prev = predecessors[node]
         if prev != -9999:
-            length += np.linalg.norm(node_to_voxel[node, :3] - node_to_voxel[prev, :3])
+            length += np.linalg.norm(node_to_voxel[node,
+                                     :3] - node_to_voxel[prev, :3])
         node = prev
     return max(length, 1e-6)
 
 
 def _get_path(predecessors, start, end):
+    """
+    Rebuild the shortest path from start to end.
+
+    Parameters
+    ----------
+    predecessors : np.ndarray
+        Predecessor of each node on the shortest paths from start,
+        with -9999 where there is none.
+    start : int
+        ID of the start node.
+    end : int
+        ID of the end node.
+
+    Returns
+    -------
+    path : list of int or None
+        Node IDs from start to end, or None if there is no path.
+    """
     path = []
     node = end
     while node != start:
@@ -156,6 +198,7 @@ def path_is_valid(path_voxel, max_angle_deg=60.0):
     Checks the angle between every pair of two consecutive points
     in a path. Returns False if an angle is greater than a certain
     threshold.
+
     Parameters
     ----------
     path_voxel : np.ndarray
@@ -183,8 +226,8 @@ def path_is_valid(path_voxel, max_angle_deg=60.0):
 
 
 def _get_start_u(voxel_to_node):
-    return voxel_to_node[25, 41, 1, 0]     # fibercup 
-    # return voxel_to_node[45, 43, 1, 1]
+    # return voxel_to_node[25, 41, 1, 0]     # fibercup
+    return voxel_to_node[24, 15, 21, 0]
     # return voxel_to_node[17, 41, 1, 1]
     # return voxel_to_node[19, 21, 26, 1]     #  2 bundles 60 deg
 

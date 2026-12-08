@@ -35,7 +35,7 @@ def _build_arg_parser():
                   help="Output graph mask file (.nii.gz file)")
     p.add_argument(
         "--threshold",
-        default=0.15,
+        default=0.000001,
         type=float,
         help="Cut all edge weights below a given threshold. Weights are between 0 and 1. [%(default)s]",
     )

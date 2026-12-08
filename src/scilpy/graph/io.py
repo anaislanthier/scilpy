@@ -74,6 +74,7 @@ def load_graph(filename):
 
     return csr, node_to_voxel, voxel_to_node, nodes_mask, affine, peak_dirs
 
+
 def show_graph_2d(csr, node_to_voxel, output_name, path_node=None, save_only=False, axis='axial', heatmap=False, paths_node=None):
 
     G = nx.from_scipy_sparse_array(csr)
@@ -82,28 +83,29 @@ def show_graph_2d(csr, node_to_voxel, output_name, path_node=None, save_only=Fal
     w_min, w_max = min(edge_weights), max(edge_weights)
     norm = mcolors.Normalize(vmin=w_min, vmax=w_max)
 
-    cmap = LinearSegmentedColormap.from_list("dark_gray", [ "#111111", "#F6F6F6"])
+    cmap = LinearSegmentedColormap.from_list(
+        "dark_gray", ["#111111", "#F6F6F6"])
     edge_colors = [cmap(norm(w) + 0.1) for w in edge_weights]
     edge_widths = [0.5 + 2.5 * norm(w) for w in edge_weights]
 
     if axis == 'axial':
-        pos = {node: (node_to_voxel[node][0], node_to_voxel[node][1]) 
+        pos = {node: (node_to_voxel[node][0], node_to_voxel[node][1])
                for node in G.nodes()}
     if axis == 'coronal':
-            pos = {node: (node_to_voxel[node][0], node_to_voxel[node][2]) 
-                   for node in G.nodes()}
+        pos = {node: (node_to_voxel[node][0], node_to_voxel[node][2])
+               for node in G.nodes()}
     if axis == 'sagittal':
-            pos = {node: (node_to_voxel[node][1], node_to_voxel[node][2]) 
-                   for node in G.nodes()}
+        pos = {node: (node_to_voxel[node][1], node_to_voxel[node][2])
+               for node in G.nodes()}
 
     fig, ax = plt.subplots(figsize=(10, 10))
     nx.draw(G, pos=pos,
-        node_size=20,
-        node_color="steelblue",
-        edge_color=edge_colors,
-        width=edge_widths,
-        font_color="black",
-        ax=ax)
+            node_size=20,
+            node_color="steelblue",
+            edge_color=edge_colors,
+            width=edge_widths,
+            font_color="black",
+            ax=ax)
 
     # Shortest path
     if path_node is not None and heatmap is False:
@@ -117,10 +119,12 @@ def show_graph_2d(csr, node_to_voxel, output_name, path_node=None, save_only=Fal
     sm.set_array([])
     plt.colorbar(sm, ax=ax, label="Poids", shrink=0.5)
 
-    ax.set_xlabel("x"); ax.set_ylabel("y")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
     plt.savefig(output_name, dpi=150)
     if not save_only:
         plt.show()
+
 
 def _add_path(path, G, pos, ax):
     path_edges = list(zip(path[:-1], path[1:]))
@@ -136,9 +140,11 @@ def _add_path(path, G, pos, ax):
                            node_size=80,
                            ax=ax)
 
+
 def _add_heatmap(paths, G, pos, ax):
     paths = paths[::-1]
-    cmap = LinearSegmentedColormap.from_list("heatmap", ["#4D0000", "#870000", "#C84300", "#FFC800",  "#FBF382"])
+    cmap = LinearSegmentedColormap.from_list(
+        "heatmap", ["#4D0000", "#870000", "#C84300", "#FFC800",  "#FBF382"])
     n = len(paths)
 
     for i, path in enumerate(paths):
