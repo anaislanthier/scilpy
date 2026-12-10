@@ -396,9 +396,8 @@ class RAPHybrid(RAPSwitch):
         new_dir = TrackingDirection(self.propagator.sphere.vertices[ind], ind)
 
         corrected_path = self._correct_path(chosen_path, diff_pos)
-        smooth_path = self._interpolate_path(corrected_path)
 
-        line.extend(smooth_path[1:])
+        line.extend(corrected_path[1:])
 
         return line, new_dir, True
 
@@ -446,7 +445,7 @@ class RAPHybrid(RAPSwitch):
                     path_voxel = [p[:3] for p in path_voxel_with_dir_index]
                     if path_is_valid(path_voxel):
                         candidate_paths.append(
-                            np.array(path_voxel, dtype=np.float32))
+                            np.array(self._interpolate_path(path_voxel), dtype=np.float32))
                         candidate_endpoints.append(
                             path_voxel_with_dir_index[-1])
                         path_strengths.append(

@@ -67,16 +67,17 @@ def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo, wm_
     bingham_metrics = sf_to_bingham(sf, sphere, 25, mask=expanded_mask,
                                     npeaks=nufo, min_sep_angle=25)
     bingham_params = bingham_metrics.model_params
-    print(bingham_params.shape)
 
     peak_dirs = bingham_metrics.peak_dirs
-    peak_values = bingham_metrics.fd_lobe
 
     # Directed graph : Each lobe has two directions ("up" and "down")
     # We will have one graph node per direction
     n_nodes_per_voxel = nufo * 2
 
-    # TODO Expliquer le /4
+    # The maximum theoritical number of edges divided by four.
+    # We divide by four because, for a given node, all nodes that are
+    # "backwards" or in opposites directions are forbidden, so no edges
+    # will be added.
     n_edges = int(nodes_mask.sum() * 98 * (n_nodes_per_voxel ** 2)/4)
 
     rows = np.zeros((n_edges), dtype=int)
@@ -233,8 +234,6 @@ def _compute_weight_bingham(start, end, direction, sphere, bingham_params, node_
 
     if turn > (max_turn_deg * (1 + np.log10(dir_norm))):
         return 0.0
-    # if turn > (max_turn_deg):
-    #     return 0.0
 
     p_end = _lobe_mass_in_cone(lobe_params_end, sphere, mask)
     p_start = _lobe_mass_in_cone(lobe_params_start, sphere, mask)

@@ -31,7 +31,7 @@ def _build_arg_parser():
                    help="Output graph file name.")
     p.add_argument("--wm_mask",
                    help="White matter mask. (.nii.gz file)")
-    p.add_argument("--graph_mask",
+    p.add_argument("--out_graph_mask",
                   help="Output graph mask file (.nii.gz file)")
     p.add_argument(
         "--threshold",
@@ -89,9 +89,9 @@ def main():
     save_graph(args.out_graph, csr, node_to_voxel,
                voxel_to_node, nodes_mask, affine, peak_dirs)
 
-    if args.graph_mask is not None:
+    if args.out_graph_mask is not None:
         nib.save(nib.Nifti1Image(nodes_mask.astype(np.uint8), affine),
-                 args.graph_mask)
+                 args.out_graph_mask)
 
 
 if __name__ == "__main__":
