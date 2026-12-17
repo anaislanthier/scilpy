@@ -8,7 +8,7 @@ from dipy.reconst.bingham import sf_to_bingham, _single_bingham_to_sf
 from dipy.reconst.shm import sh_to_sf, calculate_max_order
 
 
-def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max, max_turn_deg, wm_mask=None, gm_mask=None):
+def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max, max_turn_deg, graph_type, wm_mask=None, gm_mask=None):
     """
     Build the sparse array for a given set of nodes, with weights.
     For each voxel in nodes_mask, one node is created per fiber orientation.
@@ -72,7 +72,10 @@ def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max,
 
     # Directed graph : Each lobe has two directions ("up" and "down")
     # We will have one graph node per direction
-    n_nodes_per_voxel = nufo_max * 2
+    if graph_type == "directed":
+        n_nodes_per_voxel = nufo_max * 2
+    else:
+        n_nodes_per_voxel = nufo_max
 
     # The maximum theoritical number of edges.
     # 98 is the number of neighboring voxels after excluding the 26
@@ -81,7 +84,7 @@ def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max,
     # We divide by 2 to exclude opposite directions and then again by 
     # 2 to exclude voxels located behind the current ODF lobe because all
     # those edges will be rejected, hence the division by 4. 
-    n_edges = int(nodes_mask.sum() * 98 * (n_nodes_per_voxel ** 2)/4)
+    n_edges = int(nodes_mask.sum() * 98 * (n_nodes_per_voxel ** 2))
 
     rows = np.zeros((n_edges), dtype=int)
     cols = np.zeros((n_edges), dtype=int)
@@ -116,7 +119,7 @@ def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max,
             for i, neighbor in enumerate(neighbors):
                 weight = _compute_weight_bingham(
                     node, neighbor, directions[i], sphere, bingham_params, node_to_voxel, 
-                    max_turn_deg, wm_mask=wm_mask, gm_mask=gm_mask)
+                    max_turn_deg, graph_type, wm_mask=wm_mask, gm_mask=gm_mask)
                 dist = np.linalg.norm(directions[i])
                 if weight * dist >= threshold:
                     rows[count] = node
@@ -125,7 +128,7 @@ def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max,
                     edge_costs[count] = 1/weight
                     count = count + 1
             progress += 98 * n_nodes_per_voxel
-        print(f"\r{progress}/{n_edges*4}  ({100*progress/(n_edges*4):.1f}%)",
+        print(f"\r{progress}/{n_edges}  ({100*progress/(n_edges):.1f}%)",
               end="", flush=True)
 
     n_total = int(voxel_to_node.max()) + 1
@@ -143,7 +146,7 @@ def build_sparse_array(nodes_mask, sh, sh_basis, is_legacy, threshold, nufo_max,
     return csr, node_to_voxel, voxel_to_node, peak_dirs
 
 
-def _compute_weight_bingham(start, end, direction, sphere, bingham_params, node_to_voxel, max_turn_deg, wm_mask=None, gm_mask=None, theta_max=4*np.pi/98, alpha=1):
+def _compute_weight_bingham(start, end, direction, sphere, bingham_params, node_to_voxel, max_turn_deg, graph_type, wm_mask=None, gm_mask=None, theta_max=4*np.pi/98, alpha=1):
     """
     Compute the edge weight from a start node to an end node using the
     Bingham-fitted lobes of the ODFs. Each node is one oriented ODF lobe in a voxel.
@@ -235,29 +238,39 @@ def _compute_weight_bingham(start, end, direction, sphere, bingham_params, node_
     direction = direction / dir_norm
     mask = np.dot(sphere.vertices, direction) > np.cos(theta_max)
 
-    lobe_id_start, orientation_start = _get_lobe_id(vox_start[3])
-    lobe_id_end, orientation_end = _get_lobe_id(vox_end[3])
+    if graph_type == "directed":
+        lobe_id_start, orientation_start = _get_lobe_id(vox_start[3])
+        lobe_id_end, orientation_end = _get_lobe_id(vox_end[3])
 
-    lobe_params_start = bingham_params[vox_start[0],
-                                       vox_start[1], vox_start[2], lobe_id_start]
-    lobe_params_end = bingham_params[vox_end[0],
-                                     vox_end[1], vox_end[2], lobe_id_end]
+        lobe_params_start = bingham_params[vox_start[0],
+                                        vox_start[1], vox_start[2], lobe_id_start]
+        lobe_params_end = bingham_params[vox_end[0],
+                                        vox_end[1], vox_end[2], lobe_id_end]
 
-    d_start = orientation_start * lobe_params_start[3:6]
-    d_end = orientation_end * lobe_params_end[3:6]
+        d_start = orientation_start * lobe_params_start[3:6]
+        d_end = orientation_end * lobe_params_end[3:6]
 
-    # The step must go forward for both oriented nodes
-    if np.dot(direction, d_start) <= 0 or np.dot(direction, d_end) <= 0:
-        return 0.0
+        # The step must go forward for both oriented nodes
+        if np.dot(direction, d_start) <= 0 or np.dot(direction, d_end) <= 0:
+            return 0.0
 
-    cos_turn = np.dot(d_start, d_end)
-    turn = np.degrees(np.arccos(np.clip(cos_turn, -1, 1)))
+        cos_turn = np.dot(d_start, d_end)
+        turn = np.degrees(np.arccos(np.clip(cos_turn, -1, 1)))
+    else:
+        lobe_params_start = bingham_params[tuple(vox_start)]
+        lobe_params_end = bingham_params[tuple(vox_end)]
+
+        d_start = lobe_params_start[3:6]
+        d_end = lobe_params_end[3:6]
+
+        cos_turn = np.dot(d_start, d_end)
+        turn = np.abs(np.degrees(np.arccos(np.clip(cos_turn, -1, 1))))
 
     if turn > (max_turn_deg * (1 + np.log10(dir_norm))):
         return 0.0
 
-    p_end = _lobe_mass_in_cone(lobe_params_end, sphere, mask)
-    p_start = _lobe_mass_in_cone(lobe_params_start, sphere, mask)
+    p_end = _lobe_mass_in_cone(lobe_params_end, sphere, mask, graph_type)
+    p_start = _lobe_mass_in_cone(lobe_params_start, sphere, mask, graph_type)
 
     # Both lobes must be aligned with the step.
     pdiff = np.sqrt(p_start * p_end)
@@ -296,7 +309,7 @@ def _get_lobe_id(direction_index):
     return lobe_id, -1
 
 
-def _lobe_mass_in_cone(lobe_params, sphere, mask):
+def _lobe_mass_in_cone(lobe_params, sphere, mask, graph_type):
     """
     Compute the fraction of a Bingham lobe's mass inside a cone.
 
@@ -326,7 +339,10 @@ def _lobe_mass_in_cone(lobe_params, sphere, mask):
     mu1 = lobe_params[6:9]
     mu2 = lobe_params[9:12]
     sf = _single_bingham_to_sf(f0, k1, k2, mu1, mu2, sphere.vertices)
-    total = np.sum(sf)/2
+    if graph_type == "directed":
+        total = np.sum(sf)/2
+    else:
+        total = np.sum(sf)
     if total <= 0:
         return 0.0
     # Fraction of the lobe inside the cone

@@ -219,7 +219,7 @@ class RAPHybrid(RAPSwitch):
 
     # TODO Fuse this class with the RAPSwitch class. 
 
-    def __init__(self, rap_volume, propagators: dict):
+    def __init__(self, rap_volume, propagators: dict, graph_type, path_filtering_off):
         """
         Parameters
         ----------
@@ -251,6 +251,9 @@ class RAPHybrid(RAPSwitch):
 
         self.csr, self.node_to_voxel, self.voxel_to_node, self.nodes_mask, affine, self.peak_dirs = load_graph(
             graph_file)
+
+        self._graph_type = graph_type
+        self._path_filtering_off = path_filtering_off
 
         self.exit_mask = self._get_exit_mask()
         self.perimeter_mask = self._get_perimeter_mask()
@@ -336,19 +339,25 @@ class RAPHybrid(RAPSwitch):
                 max_idx = i
                 is_up = dot >= 0
 
-        node_idx = 2 * max_idx + (0 if is_up else 1)
-        start_node = self.voxel_to_node[pos_round[0],
-                                        pos_round[1], pos_round[2], node_idx]
+        if self._graph_type == "directed":
+            node_idx = 2 * max_idx + (0 if is_up else 1)
+            start_node = self.voxel_to_node[pos_round[0],
+                                            pos_round[1], pos_round[2], node_idx]
+        else:
+            start_node = self.voxel_to_node[pos_round[0],
+                                            pos_round[1], pos_round[2], max_idx]
 
         if start_node < 0:
             return line, prev_direction, False
 
-        candidate_paths = self.valid_paths_voxel[start_node]
-        candidate_endpoints = self.valid_endpoints[start_node]
-        path_strengths = self.valid_paths_strength[start_node]
-
+        candidate_paths = self.valid_paths_voxel.get(start_node, [])
+        # Nodes without precomputed paths (ring nodes, missing lobes, or nodes
+        # that cannot reach the exit mask) are treated as dead ends.
         if len(candidate_paths) == 0:
             return line, prev_direction, False
+        
+        candidate_endpoints = self.valid_endpoints[start_node]
+        path_strengths = self.valid_paths_strength[start_node]
 
         # Reject paths where the angle between the first step and prev_direction is too big
         first_step_dir = [p[1] - p[0] for p in candidate_paths]
@@ -366,6 +375,25 @@ class RAPHybrid(RAPSwitch):
         if len(candidate_paths) == 0:
             return line, prev_direction, False
 
+        if self._graph_type == "undirected":
+            # Reject paths exiting inside a backward cone to avoid immediate exits.
+            axis = -np.asarray(prev_direction, dtype=float)
+            axis /= np.linalg.norm(axis)
+
+            ends = np.array([p[-1] for p in candidate_paths])  # exit voxels
+            d = ends - pos
+            dist = np.linalg.norm(d, axis=1)
+            angle = np.arccos(np.clip((d @ axis) / dist, -1, 1))
+
+            keep = angle > self.exit_cone_angle
+            candidate_paths = [p for p, k in zip(candidate_paths, keep) if k]
+            candidate_endpoints = [e for e, k in zip(candidate_endpoints, keep) if k]
+            path_strengths = [e for e, k in zip(path_strengths, keep) if k]
+
+            if len(candidate_paths) == 0:
+                return line, prev_direction, False
+
+        
         path_strengths /= np.sum(path_strengths)
 
         # Randomly select a remaining path and it's corresponding endpoint
@@ -374,13 +402,23 @@ class RAPHybrid(RAPSwitch):
         chosen_path = candidate_paths[chosen_idx]
         chosen_endpoint = candidate_endpoints[chosen_idx]
 
-        lobe_id, orientation = _get_lobe_id(chosen_endpoint[3])
-
-        endpoint_dir = orientation * \
-            self.peak_dirs[chosen_endpoint[0],
-                           chosen_endpoint[1], chosen_endpoint[2], lobe_id]
-        endpoint_dir = endpoint_dir / \
-            np.linalg.norm(endpoint_dir, axis=-1, keepdims=True)
+        if self._graph_type == "directed":
+            lobe_id, orientation = _get_lobe_id(chosen_endpoint[3])
+    
+            endpoint_dir = orientation * \
+                self.peak_dirs[chosen_endpoint[0],
+                               chosen_endpoint[1], chosen_endpoint[2], lobe_id]
+    
+            endpoint_dir = endpoint_dir / \
+                np.linalg.norm(endpoint_dir, axis=-1, keepdims=True)
+        else:
+            endpoint_dir = self.peak_dirs[tuple(chosen_endpoint)]
+            endpoint_dir = endpoint_dir / \
+                np.linalg.norm(endpoint_dir, axis=-1, keepdims=True)
+            seg = chosen_path[-1] - chosen_path[-2]
+    
+            if np.dot(endpoint_dir, seg) < 0:
+                endpoint_dir = -endpoint_dir
 
         # Endpoint directions needs to be of type TrackingDirection
         ind = self.propagator.sphere.find_closest(endpoint_dir)
@@ -421,6 +459,7 @@ class RAPHybrid(RAPSwitch):
                     continue
                 paths = solve_dijkstra_multiple_paths(self.csr, self.node_to_voxel,
                                                       self.voxel_to_node, self.nodes_mask,
+                                                      self._graph_type,
                                                       start_node=node,
                                                       exit_mask=self.exit_mask,
                                                       nb_paths=40)
@@ -434,7 +473,7 @@ class RAPHybrid(RAPSwitch):
                     path_voxel_with_dir_index = [
                         self.node_to_voxel[p] for p in path_node]
                     path_voxel = [p[:3] for p in path_voxel_with_dir_index]
-                    if path_is_valid(path_voxel):
+                    if path_is_valid(path_voxel) or self._path_filtering_off:
                         candidate_paths.append(
                             np.array(self._interpolate_path(path_voxel), dtype=np.float32))
                         candidate_endpoints.append(
@@ -535,7 +574,7 @@ class RAPHybrid(RAPSwitch):
 
         # Support of each edge, between 0 and 1
         edge_costs = np.asarray(self.csr[from_nodes, to_nodes]).ravel()
-        edge_supports = (step_lengths / edge_costs) / self.max_support
+        edge_supports = (step_lengths / np.maximum(edge_costs, 1e-6)) / np.maximum(self.max_support, 1e-6)
         edge_supports = np.maximum(edge_supports, 1e-12)
 
         path_cost = np.sum(step_lengths * -np.log(edge_supports))

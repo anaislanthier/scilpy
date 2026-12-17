@@ -183,6 +183,12 @@ def _build_arg_parser():
     rap_g.add_argument('--rap_save_entry_exit', default=None,
                        help='Save RAP entry/exit coordinates as a binary '
                             'mask.\nProvide output filename (.nii.gz).')
+    rap_g.add_argument("--graph_type",
+                       help="Directed or undirected graph.", choices=["directed", "undirected"],
+                       default="directed")
+    rap_g.add_argument("--path_filtering_off", action='store_true',
+                       help="If set, ignore path filtering for graph tracking and keep all paths" \
+                       "regardless of angle constraints.")
 
     m_g = p.add_argument_group('Memory options')
     add_processes_arg(m_g)
@@ -428,7 +434,7 @@ def main():
         rap = RAPContinue(rap_volume, propagator, step_size=vox_step_size)
     elif args.rap_method == "switch":
         if graph_tracking is True:
-            rap = RAPHybrid(rap_volume, propagators)
+            rap = RAPHybrid(rap_volume, propagators, args.graph_type, args.path_filtering_off)
             # Interpolation and path correction (offset) makes some streamlines
             # exit the bounding box. For now, we set the bounding box check to false
             # to be able to save the tractogram. 

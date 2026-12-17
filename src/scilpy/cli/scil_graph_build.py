@@ -40,6 +40,8 @@ def _build_arg_parser():
                    help="Input fODFs image. (.nii.gz file)")
     p.add_argument("out_graph",
                    help="Output graph file name.")
+    p.add_argument("graph_type",
+                   help="Directed or undirected graph.", choices=["directed", "undirected"])
     p.add_argument("--max_turn_angle", default=20.0, type=float, 
                    help="Maximum angle, in degrees, that is tolerate between the peak directions of two connected nodes.")
     p.add_argument("--wm_mask",
@@ -84,6 +86,7 @@ def main():
                                                                       threshold=args.threshold,
                                                                       nufo_max=args.in_nufo_label,
                                                                       max_turn_deg=args.max_turn_angle,
+                                                                      graph_type=args.graph_type,
                                                                       wm_mask=wm_mask)
 
     csr, node_to_voxel, voxel_to_node = remove_orphan_nodes(csr,
